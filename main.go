@@ -23,7 +23,7 @@ func runSoftDelete() {
 	bob, _ := db.CreateUser("bob@example.com", "Bob")
 	fmt.Println("[登録]", alice, bob)
 	if _, err := db.CreateUser("alice@example.com", "Alice2"); err != nil {
-		fmt.Println("[重複登録] ->", err)
+		fmt.Println("[現役同士の重複登録] ->", err)
 	}
 
 	// 2. 記事投稿
@@ -37,25 +37,28 @@ func runSoftDelete() {
 		fmt.Println("[退会] error:", err)
 	}
 	fmt.Println("[退会] Alice を論理削除しました")
-
-	// 4. 退会後の状態
-	fmt.Println("  現役ユーザー:", db.ListUsers())
-	fmt.Println("  退会ユーザー:", fmtSoftUsers(db.ListDeletedUsers()))
-	fmt.Println("  公開中の記事:", db.ListPosts())
-	fmt.Println("  削除済み記事:", fmtSoftPosts(db.ListDeletedPosts()))
-	if _, err := db.FindUserByEmail("alice@example.com"); err != nil {
-		fmt.Println("  Emailで検索(alice) ->", err)
-	}
+	fmt.Println("  GetAllActivePosts :", db.GetAllActivePosts())
 	if _, err := db.CreatePost(alice.ID, "退会後の投稿"); err != nil {
 		fmt.Println("  退会者が投稿 ->", err)
 	}
 
-	// 5. 同じ Email で再登録（論理削除の墓場問題）
-	if _, err := db.CreateUser("alice@example.com", "Alice (again)"); err != nil {
-		fmt.Println("[再登録] ->", err)
-	}
+	// 4. 出戻り再登録 → 投稿 → 再退会 → 再々登録
+	alice2, err := db.CreateUser("alice@example.com", "Alice (2回目)")
+	fmt.Println("[出戻り再登録]", alice2, err)
+	db.CreatePost(alice2.ID, "Alice、帰ってきました")
+	db.DeleteUser(alice2.ID)
+	alice3, err := db.CreateUser("alice@example.com", "Alice (3回目)")
+	fmt.Println("[再退会→再々登録]", alice3, err)
+	found, _ := db.FindUserByEmail("alice@example.com")
+	fmt.Println("  FindUserByEmail(alice):", found)
+
+	// 5. 管理画面
+	fmt.Println("[管理画面]")
+	fmt.Println("  CountActiveUsers :", db.CountActiveUsers())
+	fmt.Println("  GetWithdrawnUsers:", fmtSoftUsers(db.GetWithdrawnUsers()))
+	fmt.Println("  GetAllActivePosts:", db.GetAllActivePosts())
 	fmt.Printf("  テーブル内の全行数: users=%d（うち退会 %d）, posts=%d（うち削除 %d）\n",
-		len(db.Users), len(db.ListDeletedUsers()), len(db.Posts), len(db.ListDeletedPosts()))
+		len(db.Users), len(db.GetWithdrawnUsers()), len(db.Posts), len(db.ListDeletedPosts()))
 }
 
 func runHardDeleteArchive() {
@@ -67,7 +70,7 @@ func runHardDeleteArchive() {
 	bob, _ := db.CreateUser("bob@example.com", "Bob")
 	fmt.Println("[登録]", alice, bob)
 	if _, err := db.CreateUser("alice@example.com", "Alice2"); err != nil {
-		fmt.Println("[重複登録] ->", err)
+		fmt.Println("[現役同士の重複登録] ->", err)
 	}
 
 	// 2. 記事投稿
@@ -81,23 +84,26 @@ func runHardDeleteArchive() {
 		fmt.Println("[退会] error:", err)
 	}
 	fmt.Println("[退会] Alice を ActiveUsers から物理削除し、DeletedUsers へ移動しました")
-
-	// 4. 退会後の状態
-	fmt.Println("  ActiveUsers :", db.ListUsers())
-	fmt.Println("  DeletedUsers:", fmtHardUsers(db.ListDeletedUsers()))
-	fmt.Println("  ActivePosts :", db.ListPosts())
-	fmt.Println("  DeletedPosts:", fmtHardPosts(db.ListDeletedPosts()))
-	if _, err := db.FindUserByEmail("alice@example.com"); err != nil {
-		fmt.Println("  Emailで検索(alice) ->", err)
-	}
+	fmt.Println("  GetAllActivePosts :", db.GetAllActivePosts())
 	if _, err := db.CreatePost(alice.ID, "退会後の投稿"); err != nil {
 		fmt.Println("  退会者が投稿 ->", err)
 	}
 
-	// 5. 同じ Email で再登録（現役テーブルにいないので登録できる）
-	if again, err := db.CreateUser("alice@example.com", "Alice (again)"); err == nil {
-		fmt.Println("[再登録] OK ->", again)
-	}
+	// 4. 出戻り再登録 → 投稿 → 再退会 → 再々登録
+	alice2, err := db.CreateUser("alice@example.com", "Alice (2回目)")
+	fmt.Println("[出戻り再登録]", alice2, err)
+	db.CreatePost(alice2.ID, "Alice、帰ってきました")
+	db.DeleteUser(alice2.ID)
+	alice3, err := db.CreateUser("alice@example.com", "Alice (3回目)")
+	fmt.Println("[再退会→再々登録]", alice3, err)
+	found, _ := db.FindUserByEmail("alice@example.com")
+	fmt.Println("  FindUserByEmail(alice):", found)
+
+	// 5. 管理画面
+	fmt.Println("[管理画面]")
+	fmt.Println("  CountActiveUsers :", db.CountActiveUsers())
+	fmt.Println("  GetWithdrawnUsers:", fmtHardUsers(db.GetWithdrawnUsers()))
+	fmt.Println("  GetAllActivePosts:", db.GetAllActivePosts())
 	fmt.Printf("  ActiveUsers=%d, DeletedUsers=%d, ActivePosts=%d, DeletedPosts=%d\n",
 		len(db.ActiveUsers), len(db.DeletedUsers), len(db.ActivePosts), len(db.DeletedPosts))
 }
@@ -114,26 +120,10 @@ func fmtSoftUsers(us []soft_delete.User) []string {
 	return out
 }
 
-func fmtSoftPosts(ps []soft_delete.Post) []string {
-	out := []string{}
-	for _, p := range ps {
-		out = append(out, fmt.Sprintf("{%d user=%d %s deleted_at=%s}", p.ID, p.UserID, p.Title, p.DeletedAt.Format(layout)))
-	}
-	return out
-}
-
 func fmtHardUsers(us []hard_delete_archive.DeletedUser) []string {
 	out := []string{}
 	for _, u := range us {
 		out = append(out, fmt.Sprintf("{%d %s %s deleted_at=%s}", u.ID, u.Email, u.Name, u.DeletedAt.Format(layout)))
-	}
-	return out
-}
-
-func fmtHardPosts(ps []hard_delete_archive.DeletedPost) []string {
-	out := []string{}
-	for _, p := range ps {
-		out = append(out, fmt.Sprintf("{%d user=%d %s deleted_at=%s}", p.ID, p.UserID, p.Title, p.DeletedAt.Format(layout)))
 	}
 	return out
 }

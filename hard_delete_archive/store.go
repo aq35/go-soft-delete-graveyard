@@ -4,8 +4,17 @@
 //   - DeletedUsers / DeletedPosts : 削除時に移動（アーカイブ）される履歴テーブル
 //
 // 現役テーブルには削除済みデータが一切存在しないため、読み取り系のメソッドに
-// 「削除済みを除外する条件」は不要です。Email のユニーク制約も ActiveUsers だけに
-// 効くので、退会したユーザーと同じ Email で再登録できます。
+// 「削除済みを除外する条件」は不要です。
+//
+// 追加要件への対応状況:
+//
+//  1. 出戻り再登録: ActiveUsers に素の UNIQUE(email) を張るだけ。最初から満たしている。
+//  2. 退会ユーザーの投稿非表示: 退会時に記事を ActivePosts から移しているので、
+//     ActivePosts をそのまま返せばよい。最初から満たしている。
+//  3. 現役ユーザー数 / 退会一覧: len(ActiveUsers) と DeletedUsers をそのまま返す。
+//
+// 代わりに、退会処理（DeleteUser）は「4テーブルにまたがる移動」になり、
+// 1つのトランザクションで行わないと現役にも履歴にもいない（または両方にいる）データが生まれる。
 package hard_delete_archive
 
 import (
@@ -121,8 +130,18 @@ func (db *DB) ListUsers() []User {
 	return append([]User{}, db.ActiveUsers...)
 }
 
-// ListDeletedUsers は退会済みユーザー履歴の一覧を返します。
-func (db *DB) ListDeletedUsers() []DeletedUser {
+// CountActiveUsers は現役ユーザー数を返します。
+// 【要件3】現役テーブルの件数がそのまま答え。カウンタを別に持つ必要はない。
+func (db *DB) CountActiveUsers() int {
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	return len(db.ActiveUsers)
+}
+
+// GetWithdrawnUsers は監査用に、退会済みユーザーの一覧と退会日時を返します。
+// 【要件3】履歴テーブルをそのまま返す。DeletedAt は time.Time なので nil の心配も無い。
+// 同じ Email が複数回出てくることがある（退会 → 出戻り → 再退会）。
+func (db *DB) GetWithdrawnUsers() []DeletedUser {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	return append([]DeletedUser{}, db.DeletedUsers...)
@@ -179,8 +198,9 @@ func (db *DB) CreatePost(userID int, title string) (Post, error) {
 	return p, nil
 }
 
-// ListPosts は公開中の記事一覧を返します。
-func (db *DB) ListPosts() []Post {
+// GetAllActivePosts はトップページ用に、表示してよい記事の一覧を返します。
+// 【要件2】退会者の記事は退会時に DeletedPosts へ移っているので、条件は何も要らない。
+func (db *DB) GetAllActivePosts() []Post {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	return append([]Post{}, db.ActivePosts...)
